@@ -10,7 +10,7 @@
     <title>PicStitch - 스크롤샷 편집기</title>
 
     <!-- 보라색 바탕 + 하얀색 굵은 P 세련된 SVG 파비콘 -->
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%239333ea'/%3E%3Cstop offset='50%25' stop-color='%237c3aed'/%3E%3Cstop offset='100%25' stop-color='%234f46e5'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Crect x='2' y='2' width='60' height='60' rx='14' fill='none' stroke='%23ffffff' stroke-opacity='0.22' stroke-width='2'/%3E%3Cpath d='M21 15h14.5c7.8 0 13.5 4.8 13.5 12s-5.7 12-13.5 12H29v10c0 1.7-1.3 3-3 3h-2c-1.7 0-3-1.3-3-3V18c0-1.7 1.3-3 3-3zm8 7.5v9h6c3.3 0 5.5-1.8 5.5-4.5s-2.2-4.5-5.5-4.5h-6z' fill='%23ffffff'/%3E%3C/svg%3E">
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%239333ea'/%3E%3Cstop offset='50%25' stop-color='%237c3aed'/%3E%3Cstop offset='100%25' stop-color='%234f46e5'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Crect x='2' y='2' width='60' height='60' rx='14' fill='none' stroke='%23ffffff' stroke-opacity='0.22' stroke-width='2'/%3E%3Cpath d='M21 15h14.5c7.8 0 13.5 4.8 13.5 12s-5.7 12-13.5 12H29v10c0 1.7-1.3 3-3 3h-2c-1.7 0-3-1.3-3-3V18c0-1.7 1.3-3 3-3zm8 7.5v9h6c3.5 0 5.5-1.8 5.5-4.5s-2.2-4.5-5.5-4.5h-6z' fill='%23ffffff'/%3E%3C/svg%3E">
     <link rel="apple-touch-icon" id="appleTouchIcon">
     <link rel="manifest" id="pwaManifest">
 
@@ -1253,7 +1253,6 @@
                 if (target.type === 'seam') {
                     state.adjustSide = 'lower';
                 }
-                setDockCollapsed(false);
                 capturePinnedScreenPos(target);
                 renderComposite();
                 showToast('노란선 고정됨! 이미지를 터치해 드래그하세요');
