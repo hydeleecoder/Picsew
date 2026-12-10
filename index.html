@@ -1,0 +1,1613 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#09090b">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="PicStitch">
+    <title>PicStitch - 스크롤샷 편집기</title>
+
+    <!-- 보라색 바탕 + 하얀색 굵은 P 세련된 SVG 파비콘 -->
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%239333ea'/%3E%3Cstop offset='50%25' stop-color='%237c3aed'/%3E%3Cstop offset='100%25' stop-color='%234f46e5'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Crect x='2' y='2' width='60' height='60' rx='14' fill='none' stroke='%23ffffff' stroke-opacity='0.22' stroke-width='2'/%3E%3Cpath d='M21 15h14.5c7.8 0 13.5 4.8 13.5 12s-5.7 12-13.5 12H29v10c0 1.7-1.3 3-3 3h-2c-1.7 0-3-1.3-3-3V18c0-1.7 1.3-3 3-3zm8 7.5v9h6c3.3 0 5.5-1.8 5.5-4.5s-2.2-4.5-5.5-4.5h-6z' fill='%23ffffff'/%3E%3C/svg%3E">
+    <!-- 홈 화면 추가용 애플 터치 아이콘 -->
+    <link rel="apple-touch-icon" id="appleTouchIcon">
+    <!-- PWA 웹 앱 매니페스트 (단일 파일 내장) -->
+    <link rel="manifest" id="pwaManifest">
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            overscroll-behavior: none;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: pan-x pan-y;
+        }
+        .checkerboard {
+            background-color: #141417;
+            background-image:
+                linear-gradient(45deg, #1d1d22 25%, transparent 25%),
+                linear-gradient(-45deg, #1d1d22 25%, transparent 25%),
+                linear-gradient(45deg, transparent 75%, #1d1d22 75%),
+                linear-gradient(-45deg, transparent 75%, #1d1d22 75%);
+            background-size: 20px 20px;
+            background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+        }
+        ::-webkit-scrollbar {
+            width: 5px;
+            height: 5px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #09090b;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #3f3f46;
+            border-radius: 9999px;
+        }
+        @keyframes pulseGlow {
+            0%, 100% { box-shadow: 0 0 14px rgba(251, 191, 36, 0.9), 0 0 4px rgba(251, 191, 36, 1); }
+            50% { box-shadow: 0 0 24px rgba(251, 191, 36, 1), 0 0 8px rgba(255, 255, 255, 0.85); }
+        }
+        .active-glow {
+            animation: pulseGlow 1.5s infinite ease-in-out;
+        }
+        @keyframes matchFlash {
+            0% { background-color: rgba(16, 185, 129, 0.45); }
+            100% { background-color: transparent; }
+        }
+        .flash-success {
+            animation: matchFlash 0.8s ease-out;
+        }
+    </style>
+</head>
+<body class="bg-zinc-950 text-zinc-100 h-[100dvh] flex flex-col overflow-hidden">
+
+    <!-- 상단 헤더 -->
+    <header class="bg-zinc-900/95 backdrop-blur-md border-b border-zinc-800 px-3 py-2 flex items-center justify-between shrink-0 z-30">
+        <div class="flex items-center gap-2">
+            <!-- 심볼 로고 (보라색 바탕 + 굵은 하얀색 P) -->
+            <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-purple-600 via-violet-600 to-indigo-600 border border-white/20 flex items-center justify-center shadow-lg shadow-violet-600/30 shrink-0" title="PicStitch 스크롤샷 편집기">
+                <svg class="w-5 h-5 text-white drop-shadow-sm" viewBox="0 0 64 64" fill="currentColor">
+                    <path d="M20 14h15.5c8.2 0 14.5 5.1 14.5 12.8s-6.3 12.8-14.5 12.8H29v10.4c0 1.7-1.3 3-3 3h-3c-1.7 0-3-1.3-3-3V17c0-1.7 1.3-3 3-3zm9 8v9.6h6c3.5 0 5.8-1.9 5.8-4.8S38.5 22 35 22h-6z"/>
+                </svg>
+            </div>
+            <p id="modeSubtitle" class="text-[11px] font-medium text-zinc-400 truncate max-w-[130px] sm:max-w-[220px]">스크린샷을 불러와 시작하세요</p>
+        </div>
+
+        <div class="flex items-center gap-1.5">
+            <!-- 순서 재배치 버튼 -->
+            <button id="reorderBtn" type="button" class="hidden px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-violet-300 text-[11px] font-bold transition" title="사진 순서 지정">
+                1·2·3 순서
+            </button>
+
+            <!-- 세로 / 가로 방향 전환 스위치 -->
+            <div id="dirSwitchGroup" class="hidden bg-zinc-950 p-0.5 rounded-lg border border-zinc-800 flex items-center">
+                <button id="dirVertBtn" type="button" class="px-2 py-1 rounded-md text-[10px] font-bold transition bg-violet-600 text-white shadow">
+                    세로
+                </button>
+                <button id="dirHorzBtn" type="button" class="px-2 py-1 rounded-md text-[10px] font-bold transition text-zinc-400 hover:text-zinc-200">
+                    가로
+                </button>
+            </div>
+
+            <button id="undoBtn" type="button" disabled class="p-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 disabled:opacity-35 disabled:pointer-events-none text-zinc-200 transition" title="실행 취소">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M3 10h10a5 5 0 015 5v2M3 10l5-5m-5 5l5 5"/>
+                </svg>
+            </button>
+            <!-- 전체화면 토글 버튼 -->
+            <button id="fullscreenBtn" type="button" class="p-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 transition" title="전체화면 전환">
+                <svg id="fsExpandIcon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"/>
+                </svg>
+                <svg id="fsCompressIcon" class="w-4 h-4 hidden text-amber-400" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 9V4.5M9 9H4.5M9 9L3.75 3.75M9 15v4.5M9 15H4.5M9 15l-5.25 5.25M15 9h4.5M15 9V4.5M15 9l5.25-5.25M15 15h4.5M15 15v4.5m0-4.5l5.25 5.25"/>
+                </svg>
+            </button>
+            <button id="resetAllBtn" type="button" class="hidden p-2 rounded-xl bg-zinc-800 hover:bg-red-900/50 text-zinc-400 hover:text-red-300 transition" title="전체 초기화">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                </svg>
+            </button>
+            <button id="saveBtn" type="button" disabled class="px-3 py-1.5 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 disabled:opacity-35 disabled:pointer-events-none text-xs font-bold text-white shadow-lg shadow-violet-600/25 flex items-center gap-1 transition">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+                </svg>
+                저장
+            </button>
+        </div>
+    </header>
+
+    <!-- 숨겨진 다중 파일 선택 input -->
+    <input type="file" id="imageInput" accept="image/*" multiple class="hidden">
+
+    <!-- 메인 편집 캔버스 영역 -->
+    <main id="workspace" class="flex-1 relative overflow-auto checkerboard flex justify-center items-start p-5 sm:p-8">
+
+        <!-- 초기 빈 화면 안내 카드 -->
+        <div id="emptyState" class="m-auto max-w-sm w-full bg-zinc-900/95 border border-zinc-800 rounded-3xl p-6 text-center shadow-2xl">
+            <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-violet-500/15 border border-violet-500/30 flex items-center justify-center text-violet-400">
+                <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+                </svg>
+            </div>
+            <h2 class="text-lg font-extrabold text-white mb-1.5">스크롤샷 자동 병합 & 경계선 편집</h2>
+            <p class="text-xs text-zinc-400 leading-relaxed mb-5">
+                여러 장의 스크린샷을 선택하면 겹치는 부분을 <span class="text-violet-300 font-semibold">자동 감지</span>해 이어붙이고, 경계선 및 상하좌우 외곽을 터치해 정밀하게 조절할 수 있습니다.
+            </p>
+            <button type="button" onclick="document.getElementById('imageInput').click()" class="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white font-bold text-sm shadow-xl shadow-violet-600/25 active:scale-[0.98] transition flex items-center justify-center gap-2">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>
+                </svg>
+                사진 선택하기 (여러 장 가능)
+            </button>
+        </div>
+
+        <!-- 이미지 및 경계선/외곽선 오버레이 컨테이너 -->
+        <div id="canvasWrapper" class="hidden relative shadow-2xl rounded-sm overflow-visible my-4 mx-auto">
+            <canvas id="mainCanvas" class="block rounded-sm bg-zinc-900"></canvas>
+            <!-- 터치/드래그/클릭을 감지하는 인터랙션 레이어 -->
+            <div id="overlayLayer" class="absolute inset-0"></div>
+        </div>
+
+        <!-- 확대 돋보기 (드래그 중 표시) -->
+        <div id="loupeBox" class="hidden fixed top-16 right-4 z-40 pointer-events-none bg-zinc-900/95 border-2 border-amber-400 rounded-2xl p-1.5 shadow-2xl">
+            <canvas id="loupeCanvas" width="144" height="100" class="rounded-xl block bg-black"></canvas>
+            <div class="flex items-center justify-between px-1.5 pt-1 text-[10px] font-bold">
+                <span class="text-amber-300">정밀 돋보기</span>
+                <span id="loupeCoord" class="text-zinc-300 font-mono">0px</span>
+            </div>
+        </div>
+
+        <!-- 분할 모드 안내 배너 -->
+        <div id="splitBanner" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-40 bg-amber-500 text-zinc-950 px-4 py-2 rounded-full shadow-2xl font-extrabold text-xs flex items-center gap-2">
+            <span id="splitBannerText">이미지 위 원하는 위치를 터치해 경계선 생성</span>
+            <button id="cancelSplitBtn" type="button" class="bg-zinc-950/20 hover:bg-zinc-950/30 px-2 py-0.5 rounded-full text-[11px]">취소</button>
+        </div>
+
+        <!-- 토스트 메시지 -->
+        <div id="toastMsg" class="hidden fixed bottom-44 left-1/2 -translate-x-1/2 z-50 bg-zinc-900/95 border border-zinc-700 text-white px-4 py-2 rounded-full shadow-2xl text-xs font-semibold whitespace-nowrap"></div>
+
+        <!-- 1·2·3 순서 선택 모달 -->
+        <div id="orderModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+            <div class="bg-zinc-900 border border-zinc-700 rounded-3xl max-w-md w-full max-h-[85dvh] flex flex-col overflow-hidden shadow-2xl">
+                <div class="px-4 py-3 border-b border-zinc-800 flex items-center justify-between">
+                    <div>
+                        <h3 class="text-sm font-extrabold text-white">이어붙일 순서 선택 (1, 2, 3...)</h3>
+                        <p class="text-[11px] text-zinc-400">원하는 순서대로 사진을 터치하면 번호가 매겨집니다.</p>
+                    </div>
+                    <button id="clearOrderSelBtn" type="button" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] font-bold text-zinc-300">
+                        선택 초기화
+                    </button>
+                </div>
+                <div id="orderGrid" class="p-3 overflow-y-auto grid grid-cols-3 gap-2.5 bg-zinc-950/60 flex-1">
+                </div>
+                <div class="p-3 border-t border-zinc-800 flex items-center gap-2 bg-zinc-900">
+                    <button id="cancelOrderModalBtn" type="button" class="px-4 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-zinc-300">
+                        닫기
+                    </button>
+                    <button id="applyOrderBtn" type="button" class="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-xs font-extrabold text-white shadow-lg">
+                        선택한 순서대로 합치기
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 저장 및 공유 모달 -->
+        <div id="saveModal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
+            <div class="bg-zinc-900 border border-zinc-700 rounded-3xl max-w-md w-full max-h-[88dvh] flex flex-col overflow-hidden shadow-2xl">
+                <div class="px-4 py-3 border-b border-zinc-800 flex items-center justify-between">
+                    <div>
+                        <h3 class="text-sm font-extrabold text-white">완성된 스크롤샷 저장</h3>
+                        <p id="saveModalSub" class="text-[11px] text-zinc-400">원본 해상도 PNG 생성 완료</p>
+                    </div>
+                    <button id="closeSaveModalBtn" type="button" class="p-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-bold">
+                        ✕
+                    </button>
+                </div>
+                <div class="p-3 overflow-y-auto flex-1 flex flex-col items-center justify-center bg-zinc-950/80 gap-2">
+                    <img id="savedPreviewImg" alt="완성 이미지" class="max-h-[54dvh] w-auto object-contain rounded-xl border border-zinc-700 shadow-xl" />
+                    <p class="text-[11px] text-zinc-400">아래 버튼으로 다운로드하거나 이미지를 길게 눌러 저장하세요.</p>
+                </div>
+                <div class="p-3 border-t border-zinc-800 flex items-center gap-2 bg-zinc-900">
+                    <button id="shareImgBtn" type="button" class="flex-1 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-bold text-white">
+                        📤 공유하기
+                    </button>
+                    <a id="directDownloadLink" href="#" download="PicStitch.png" class="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-xs font-extrabold text-white text-center shadow-lg">
+                        💾 파일 저장
+                    </a>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- 하단 컨트롤 패널 (접기/펼치기 지원) -->
+    <footer id="bottomDock" class="bg-zinc-900/95 backdrop-blur-md border-t border-zinc-800 px-3 pt-1.5 pb-2.5 shrink-0 z-30 transition-all duration-200">
+        <div class="max-w-xl mx-auto flex flex-col gap-2">
+            <!-- 하단 패널 접기/펼치기 손잡이 바 -->
+            <button id="toggleDockBtn" type="button" class="w-full py-0.5 flex items-center justify-center gap-1.5 text-zinc-400 hover:text-zinc-200 active:scale-95 transition" title="하단 메뉴 접기/펼치기">
+                <span class="w-8 h-1 rounded-full bg-zinc-700"></span>
+                <span id="toggleDockLabel" class="text-[10px] font-bold">패널 접기</span>
+                <svg id="toggleDockChevron" class="w-3.5 h-3.5 transition-transform duration-200" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/>
+                </svg>
+            </button>
+
+            <div id="dockCollapsibleBody" class="flex flex-col gap-2">
+                <!-- 선택된 경계선/외곽선 전용 정밀 스크롤 패널 -->
+                <div id="seamControlPanel" class="bg-zinc-950/90 border border-zinc-800 rounded-2xl p-2.5 flex flex-col gap-2 transition-colors duration-200">
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <span id="seamStatusDot" class="w-2.5 h-2.5 rounded-full bg-sky-400 shrink-0 transition-colors"></span>
+                            <span id="seamLabel" class="text-xs font-extrabold text-sky-300 truncate">잠금 상태 (경계선/외곽선을 터치해 조절)</span>
+                        </div>
+
+                        <!-- 자동 맞춤 버튼 -->
+                        <button id="reAutoMatchBtn" type="button" disabled class="px-2.5 py-1 rounded-lg bg-zinc-800/70 border border-zinc-700/70 text-zinc-500 text-[11px] font-bold flex items-center gap-1.5 shrink-0 transition-all cursor-not-allowed">
+                            <svg id="autoMatchIcon" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/>
+                            </svg>
+                            <span id="autoMatchText">자동 맞춤</span>
+                        </button>
+                    </div>
+
+                    <!-- 조절 대상 전환 & 1px 미세 조절 버튼 -->
+                    <div class="flex items-center justify-between gap-1.5">
+                        <!-- 내부 경계선 선택 시 위/아래 사진 조절 전환 -->
+                        <div id="internalSideGroup" class="flex bg-zinc-900 p-0.5 rounded-xl border border-zinc-800 text-[11px] font-bold opacity-40 pointer-events-none transition-opacity">
+                            <button id="adjustUpperBtn" type="button" class="px-2.5 py-1.5 rounded-lg transition text-zinc-400">
+                                위 사진 조절
+                            </button>
+                            <button id="adjustLowerBtn" type="button" class="px-2.5 py-1.5 rounded-lg bg-amber-500 text-zinc-950 transition">
+                                아래 사진 조절
+                            </button>
+                        </div>
+
+                        <!-- 외곽선 선택 시 현재 모드 표시 -->
+                        <div id="outerModeInfo" class="hidden px-2.5 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/30 text-[11px] font-bold text-amber-300">
+                            화면 드래그로 이미지 스크롤 조절
+                        </div>
+
+                        <!-- 1px / 10px 미세 조절 버튼 -->
+                        <div id="nudgeBtnGroup" class="flex items-center gap-1 opacity-40 pointer-events-none transition-opacity ml-auto">
+                            <button id="nudgeMinus10" type="button" class="px-2 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 active:scale-95 text-[11px] font-bold text-zinc-300">-10</button>
+                            <button id="nudgeMinus1" type="button" class="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 active:scale-95 text-xs font-extrabold text-white">▲ 1px</button>
+                            <button id="nudgePlus1" type="button" class="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 active:scale-95 text-xs font-extrabold text-white">▼ 1px</button>
+                            <button id="nudgePlus10" type="button" class="px-2 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 active:scale-95 text-[11px] font-bold text-zinc-300">+10</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 기본 액션 버튼 줄 -->
+                <div id="bottomActions" class="hidden flex items-center gap-2">
+                    <button id="splitModeBtn" type="button" class="flex-1 py-2.5 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-bold text-amber-300 flex items-center justify-center gap-1.5 transition">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M14.121 14.121L19 19m-7-7l7-7m-7 7l-2.879 2.879M12 12L9.121 9.121m0 5.758a3 3 0 10-4.243 4.243 3 3 0 004.243-4.243zm0-5.758a3 3 0 10-4.243-4.243 3 3 0 004.243 4.243z"/>
+                        </svg>
+                        경계선 생성 (분할)
+                    </button>
+                    <button type="button" onclick="document.getElementById('imageInput').click()" class="flex-1 py-2.5 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-bold text-violet-300 flex items-center justify-center gap-1.5 transition">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>
+                        </svg>
+                        사진 더 추가하기
+                    </button>
+                </div>
+
+                <!-- 전체 해상도 상태 표시줄 -->
+                <div id="resolutionBadge" class="hidden text-center text-[10px] text-zinc-500 font-medium">
+                    출력 해상도: 0 × 0 px · 경계선을 터치하면 노란색(조절) ↔ 하늘색(잠금) 전환
+                </div>
+            </div>
+        </div>
+    </footer>
+
+    <script>
+        // PWA 아이콘 및 매니페스트 동적 생성 (보라색 바탕 + 굵은 하얀색 P 로고)
+        (function setupPWA() {
+            try {
+                const iconCanvas = document.createElement('canvas');
+                iconCanvas.width = 512;
+                iconCanvas.height = 512;
+                const ictx = iconCanvas.getContext('2d');
+
+                const grad = ictx.createLinearGradient(0, 0, 512, 512);
+                grad.addColorStop(0, '#9333ea');
+                grad.addColorStop(0.5, '#7c3aed');
+                grad.addColorStop(1, '#4f46e5');
+                ictx.fillStyle = grad;
+                ictx.beginPath();
+                ictx.roundRect(0, 0, 512, 512, 116);
+                ictx.fill();
+
+                ictx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+                ictx.lineWidth = 10;
+                ictx.beginPath();
+                ictx.roundRect(14, 14, 484, 484, 104);
+                ictx.stroke();
+
+                ictx.save();
+                ictx.shadowColor = 'rgba(15, 10, 40, 0.35)';
+                ictx.shadowBlur = 24;
+                ictx.shadowOffsetY = 10;
+                ictx.fillStyle = '#ffffff';
+                ictx.font = '900 320px Inter, -apple-system, BlinkMacSystemFont, sans-serif';
+                ictx.textAlign = 'center';
+                ictx.textBaseline = 'middle';
+                ictx.fillText('P', 262, 274);
+                ictx.restore();
+
+                const iconPngUrl = iconCanvas.toDataURL('image/png');
+                const appleIcon = document.getElementById('appleTouchIcon');
+                if (appleIcon) appleIcon.href = iconPngUrl;
+
+                const manifestObj = {
+                    name: 'PicStitch - 스크롤샷 편집기',
+                    short_name: 'PicStitch',
+                    start_url: './',
+                    display: 'standalone',
+                    background_color: '#09090b',
+                    theme_color: '#09090b',
+                    icons: [
+                        { src: iconPngUrl, sizes: '512x512', type: 'image/png', purpose: 'any maskable' }
+                    ]
+                };
+                const manifestBlob = new Blob([JSON.stringify(manifestObj)], { type: 'application/manifest+json' });
+                const manifestEl = document.getElementById('pwaManifest');
+                if (manifestEl) manifestEl.href = URL.createObjectURL(manifestBlob);
+            } catch (e) {
+                console.warn('PWA icon/manifest init skipped:', e);
+            }
+        })();
+
+        const state = {
+            direction: 'vertical',
+            sources: [],
+            slices: [],
+            outerCrop: { top: 0, bottom: 0, left: 0, right: 0 },
+            activeTarget: null,
+            adjustSide: 'lower',
+            isSplitMode: false,
+            displayScale: 1,
+            history: [],
+            lastMatchedSeamIdx: -1
+        };
+
+        const els = {
+            imageInput: document.getElementById('imageInput'),
+            emptyState: document.getElementById('emptyState'),
+            canvasWrapper: document.getElementById('canvasWrapper'),
+            mainCanvas: document.getElementById('mainCanvas'),
+            overlayLayer: document.getElementById('overlayLayer'),
+            workspace: document.getElementById('workspace'),
+            loupeBox: document.getElementById('loupeBox'),
+            loupeCanvas: document.getElementById('loupeCanvas'),
+            loupeCoord: document.getElementById('loupeCoord'),
+            splitBanner: document.getElementById('splitBanner'),
+            splitBannerText: document.getElementById('splitBannerText'),
+            cancelSplitBtn: document.getElementById('cancelSplitBtn'),
+            toastMsg: document.getElementById('toastMsg'),
+            seamControlPanel: document.getElementById('seamControlPanel'),
+            seamStatusDot: document.getElementById('seamStatusDot'),
+            seamLabel: document.getElementById('seamLabel'),
+            reAutoMatchBtn: document.getElementById('reAutoMatchBtn'),
+            autoMatchIcon: document.getElementById('autoMatchIcon'),
+            autoMatchText: document.getElementById('autoMatchText'),
+            internalSideGroup: document.getElementById('internalSideGroup'),
+            outerModeInfo: document.getElementById('outerModeInfo'),
+            nudgeBtnGroup: document.getElementById('nudgeBtnGroup'),
+            adjustUpperBtn: document.getElementById('adjustUpperBtn'),
+            adjustLowerBtn: document.getElementById('adjustLowerBtn'),
+            nudgeMinus10: document.getElementById('nudgeMinus10'),
+            nudgeMinus1: document.getElementById('nudgeMinus1'),
+            nudgePlus1: document.getElementById('nudgePlus1'),
+            nudgePlus10: document.getElementById('nudgePlus10'),
+            bottomActions: document.getElementById('bottomActions'),
+            resolutionBadge: document.getElementById('resolutionBadge'),
+            modeSubtitle: document.getElementById('modeSubtitle'),
+            reorderBtn: document.getElementById('reorderBtn'),
+            dirSwitchGroup: document.getElementById('dirSwitchGroup'),
+            dirVertBtn: document.getElementById('dirVertBtn'),
+            dirHorzBtn: document.getElementById('dirHorzBtn'),
+            undoBtn: document.getElementById('undoBtn'),
+            fullscreenBtn: document.getElementById('fullscreenBtn'),
+            fsExpandIcon: document.getElementById('fsExpandIcon'),
+            fsCompressIcon: document.getElementById('fsCompressIcon'),
+            toggleDockBtn: document.getElementById('toggleDockBtn'),
+            toggleDockLabel: document.getElementById('toggleDockLabel'),
+            toggleDockChevron: document.getElementById('toggleDockChevron'),
+            dockCollapsibleBody: document.getElementById('dockCollapsibleBody'),
+            resetAllBtn: document.getElementById('resetAllBtn'),
+            saveBtn: document.getElementById('saveBtn'),
+            orderModal: document.getElementById('orderModal'),
+            orderGrid: document.getElementById('orderGrid'),
+            clearOrderSelBtn: document.getElementById('clearOrderSelBtn'),
+            cancelOrderModalBtn: document.getElementById('cancelOrderModalBtn'),
+            applyOrderBtn: document.getElementById('applyOrderBtn'),
+            saveModal: document.getElementById('saveModal'),
+            saveModalSub: document.getElementById('saveModalSub'),
+            savedPreviewImg: document.getElementById('savedPreviewImg'),
+            shareImgBtn: document.getElementById('shareImgBtn'),
+            directDownloadLink: document.getElementById('directDownloadLink'),
+            closeSaveModalBtn: document.getElementById('closeSaveModalBtn'),
+            splitModeBtn: document.getElementById('splitModeBtn')
+        };
+
+        const ctx = els.mainCanvas.getContext('2d', { willReadFrequently: true });
+        const loupeCtx = els.loupeCanvas.getContext('2d');
+
+        let toastTimer = null;
+        function showToast(msg) {
+            els.toastMsg.textContent = msg;
+            els.toastMsg.classList.remove('hidden');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => els.toastMsg.classList.add('hidden'), 2400);
+        }
+
+        function pushHistory() {
+            const snapshot = {
+                direction: state.direction,
+                slices: state.slices.map(s => ({ ...s })),
+                outerCrop: { ...state.outerCrop }
+            };
+            state.history.push(JSON.stringify(snapshot));
+            if (state.history.length > 30) state.history.shift();
+            els.undoBtn.disabled = false;
+        }
+
+        els.undoBtn.addEventListener('click', () => {
+            if (state.history.length === 0) return;
+            const prev = JSON.parse(state.history.pop());
+            state.direction = prev.direction;
+            state.slices = prev.slices;
+            state.outerCrop = prev.outerCrop;
+            state.activeTarget = null;
+            els.undoBtn.disabled = state.history.length === 0;
+            renderComposite();
+            showToast('이전 상태로 되돌렸습니다.');
+        });
+
+        els.resetAllBtn.addEventListener('click', () => {
+            state.sources = [];
+            state.slices = [];
+            state.outerCrop = { top: 0, bottom: 0, left: 0, right: 0 };
+            state.history = [];
+            state.activeTarget = null;
+            state.isSplitMode = false;
+
+            els.emptyState.classList.remove('hidden');
+            els.canvasWrapper.classList.add('hidden');
+            els.bottomActions.classList.add('hidden');
+            els.reorderBtn.classList.add('hidden');
+            els.dirSwitchGroup.classList.add('hidden');
+            els.resetAllBtn.classList.add('hidden');
+            els.resolutionBadge.classList.add('hidden');
+            els.saveBtn.disabled = true;
+            els.undoBtn.disabled = true;
+            els.modeSubtitle.textContent = '스크린샷을 불러와 시작하세요';
+            showToast('모든 작업이 초기화되었습니다.');
+        });
+
+        function loadImageFile(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    const img = new Image();
+                    img.onload = () => resolve(img);
+                    img.onerror = reject;
+                    img.src = e.target.result;
+                };
+                reader.onerror = reject;
+                reader.readAsDataURL(file);
+            });
+        }
+
+        // 1·2·3 순서 선택 모달
+        let orderCandidateSources = [];
+        let selectedOrderIndices = [];
+
+        function openOrderPickerModal(sourceList, isInitialBatch = false) {
+            orderCandidateSources = sourceList;
+            selectedOrderIndices = sourceList.map((_, i) => i);
+            els.orderModal.dataset.isInitial = isInitialBatch ? '1' : '0';
+            renderOrderGrid();
+            els.orderModal.classList.remove('hidden');
+        }
+
+        function renderOrderGrid() {
+            els.orderGrid.innerHTML = '';
+            orderCandidateSources.forEach((src, idx) => {
+                const orderRank = selectedOrderIndices.indexOf(idx);
+                const isSelected = orderRank !== -1;
+
+                const card = document.createElement('button');
+                card.type = 'button';
+                card.className = `relative aspect-[9/16] rounded-2xl overflow-hidden border-2 transition-all bg-zinc-900 ${
+                    isSelected ? 'border-violet-500 ring-2 ring-violet-500/40 scale-[0.98]' : 'border-zinc-700 opacity-65'
+                }`;
+
+                const img = document.createElement('img');
+                img.src = src.thumbUrl || src.canvas.toDataURL('image/jpeg', 0.6);
+                img.className = 'w-full h-full object-cover';
+                card.appendChild(img);
+
+                const badge = document.createElement('div');
+                badge.className = `absolute top-2 left-2 w-7 h-7 rounded-full flex items-center justify-center text-xs font-black shadow-lg border ${
+                    isSelected
+                        ? 'bg-violet-600 text-white border-violet-300'
+                        : 'bg-zinc-950/80 text-zinc-400 border-zinc-600'
+                }`;
+                badge.textContent = isSelected ? `${orderRank + 1}` : '+';
+                card.appendChild(badge);
+
+                card.addEventListener('click', () => {
+                    const pos = selectedOrderIndices.indexOf(idx);
+                    if (pos !== -1) {
+                        selectedOrderIndices.splice(pos, 1);
+                    } else {
+                        selectedOrderIndices.push(idx);
+                    }
+                    renderOrderGrid();
+                });
+
+                els.orderGrid.appendChild(card);
+            });
+        }
+
+        els.clearOrderSelBtn.addEventListener('click', () => {
+            selectedOrderIndices = [];
+            renderOrderGrid();
+        });
+
+        els.cancelOrderModalBtn.addEventListener('click', () => {
+            if (els.orderModal.dataset.isInitial === '1' && state.slices.length === 0) {
+                const ordered = orderCandidateSources;
+                els.orderModal.classList.add('hidden');
+                processOrderedSources(ordered, true);
+            } else {
+                els.orderModal.classList.add('hidden');
+            }
+        });
+
+        els.applyOrderBtn.addEventListener('click', () => {
+            if (selectedOrderIndices.length === 0) {
+                showToast('최소 1장 이상의 사진을 선택해주세요.');
+                return;
+            }
+            const ordered = selectedOrderIndices.map(i => orderCandidateSources[i]);
+            const isInitial = els.orderModal.dataset.isInitial === '1';
+            els.orderModal.classList.add('hidden');
+
+            if (isInitial) {
+                processOrderedSources(ordered, true);
+            } else {
+                pushHistory();
+                state.sources = [];
+                state.slices = [];
+                state.outerCrop = { top: 0, bottom: 0, left: 0, right: 0 };
+                processOrderedSources(ordered, false);
+            }
+        });
+
+        els.reorderBtn.addEventListener('click', () => {
+            if (state.sources.length === 0) return;
+            openOrderPickerModal([...state.sources], false);
+        });
+
+        // 세로 / 가로 방향 자동 겹침 감지 알고리즘
+        function detectOverlapDirectional(srcA, srcB, dir) {
+            const isVert = dir === 'vertical';
+            const mainA = isVert ? srcA.height : srcA.width;
+            const mainB = isVert ? srcB.height : srcB.width;
+            const crossLen = isVert ? Math.min(srcA.width, srcB.width) : Math.min(srcA.height, srcB.height);
+
+            const scale = Math.min(1, 220 / crossLen);
+            const sCross = Math.max(16, Math.floor(crossLen * scale));
+            const sMainA = Math.max(20, Math.floor(mainA * scale));
+            const sMainB = Math.max(20, Math.floor(mainB * scale));
+
+            const cA = document.createElement('canvas');
+            cA.width = isVert ? sCross : sMainA;
+            cA.height = isVert ? sMainA : sCross;
+            cA.getContext('2d').drawImage(srcA.canvas, 0, 0, cA.width, cA.height);
+
+            const cB = document.createElement('canvas');
+            cB.width = isVert ? sCross : sMainB;
+            cB.height = isVert ? sMainB : sCross;
+            cB.getContext('2d').drawImage(srcB.canvas, 0, 0, cB.width, cB.height);
+
+            const dataA = cA.getContext('2d').getImageData(0, 0, cA.width, cA.height).data;
+            const dataB = cB.getContext('2d').getImageData(0, 0, cB.width, cB.height).data;
+
+            const crossStart = Math.floor(sCross * 0.14);
+            const crossEnd = Math.floor(sCross * 0.86);
+            const stripH = Math.max(8, Math.floor(Math.min(sMainA, sMainB) * 0.06));
+
+            const ignoreEndA = Math.floor(sMainA * 0.07);
+            const ignoreStartB = Math.floor(sMainB * 0.07);
+
+            const searchMinA = Math.floor(sMainA * 0.35);
+            const searchMaxA = sMainA - ignoreEndA - stripH;
+
+            let bestScore = Infinity;
+            let bestPosA = -1;
+            let bestPosB = -1;
+
+            function getPixelIdx(posA, posB) {
+                return isVert ? (posA * sCross + posB) * 4 : (posB * sCross + posA) * 4;
+            }
+
+            for (let mA = searchMinA; mA <= searchMaxA; mA += 2) {
+                let rowVariance = 0;
+                for (let c = crossStart; c < crossEnd - 2; c += 2) {
+                    const i1 = getPixelIdx(mA, c);
+                    const i2 = getPixelIdx(mA, c + 2);
+                    rowVariance += Math.abs(dataA[i1] - dataA[i2]) + Math.abs(dataA[i1 + 1] - dataA[i2 + 1]);
+                }
+                if (rowVariance / ((crossEnd - crossStart) / 2) < 4.5) continue;
+
+                const maxSearchB = Math.floor(sMainB * 0.78) - stripH;
+                for (let mB = ignoreStartB; mB <= maxSearchB; mB += 2) {
+                    let diffSum = 0;
+                    let samples = 0;
+
+                    for (let dy = 0; dy < stripH; dy += 2) {
+                        for (let c = crossStart; c < crossEnd; c += 3) {
+                            const idxA = getPixelIdx(mA + dy, c);
+                            const idxB = getPixelIdx(mB + dy, c);
+                            diffSum +=
+                                Math.abs(dataA[idxA] - dataB[idxB]) +
+                                Math.abs(dataA[idxA + 1] - dataB[idxB + 1]) +
+                                Math.abs(dataA[idxA + 2] - dataB[idxB + 2]);
+                            samples++;
+                        }
+                    }
+
+                    const avgDiff = diffSum / (samples * 3);
+                    if (avgDiff < bestScore) {
+                        bestScore = avgDiff;
+                        bestPosA = mA;
+                        bestPosB = mB;
+                    }
+                }
+            }
+
+            if (bestScore < 13.5 && bestPosA !== -1) {
+                return {
+                    matched: true,
+                    firstEnd: Math.round(bestPosA / scale),
+                    secondStart: Math.round(bestPosB / scale),
+                    score: bestScore
+                };
+            }
+            return { matched: false, score: bestScore };
+        }
+
+        function processOrderedSources(tempSources, autoDetectDir) {
+            if (state.slices.length > 0) {
+                pushHistory();
+            }
+
+            if (autoDetectDir && state.sources.length === 0 && tempSources.length >= 2) {
+                const vTest = detectOverlapDirectional(tempSources[0], tempSources[1], 'vertical');
+                const hTest = detectOverlapDirectional(tempSources[0], tempSources[1], 'horizontal');
+
+                if (hTest.matched && (!vTest.matched || hTest.score < vTest.score - 1.5)) {
+                    state.direction = 'horizontal';
+                } else {
+                    state.direction = 'vertical';
+                }
+            }
+
+            const isVert = state.direction === 'vertical';
+            const refCross = state.sources.length > 0
+                ? (isVert ? state.sources[0].width : state.sources[0].height)
+                : (isVert ? tempSources[0].width : tempSources[0].height);
+
+            let autoMatchCount = 0;
+
+            for (const rawSrc of tempSources) {
+                const scale = refCross / (isVert ? rawSrc.width : rawSrc.height);
+                const normW = isVert ? refCross : Math.round(rawSrc.width * scale);
+                const normH = isVert ? Math.round(rawSrc.height * scale) : refCross;
+
+                const normCanvas = document.createElement('canvas');
+                normCanvas.width = normW;
+                normCanvas.height = normH;
+                normCanvas.getContext('2d').drawImage(rawSrc.canvas, 0, 0, normW, normH);
+
+                const newSrcIdx = state.sources.length;
+                state.sources.push({
+                    canvas: normCanvas,
+                    width: normW,
+                    height: normH,
+                    thumbUrl: rawSrc.thumbUrl || normCanvas.toDataURL('image/jpeg', 0.6)
+                });
+
+                const mainLength = isVert ? normH : normW;
+
+                if (state.slices.length > 0) {
+                    const prevSlice = state.slices[state.slices.length - 1];
+                    const prevSrc = state.sources[prevSlice.sourceId];
+                    const newSrc = state.sources[newSrcIdx];
+
+                    const match = detectOverlapDirectional(prevSrc, newSrc, state.direction);
+                    if (match.matched) {
+                        if (prevSlice.end > match.firstEnd && prevSlice.start < match.firstEnd) {
+                            prevSlice.end = match.firstEnd;
+                        }
+                        state.slices.push({
+                            sourceId: newSrcIdx,
+                            start: match.secondStart,
+                            end: mainLength
+                        });
+                        autoMatchCount++;
+                    } else {
+                        state.slices.push({
+                            sourceId: newSrcIdx,
+                            start: 0,
+                            end: mainLength
+                        });
+                    }
+                } else {
+                    state.slices.push({
+                        sourceId: newSrcIdx,
+                        start: 0,
+                        end: mainLength
+                    });
+                }
+            }
+
+            els.emptyState.classList.add('hidden');
+            els.canvasWrapper.classList.remove('hidden');
+            els.bottomActions.classList.remove('hidden');
+            els.reorderBtn.classList.remove('hidden');
+            els.dirSwitchGroup.classList.remove('hidden');
+            els.resetAllBtn.classList.remove('hidden');
+            els.resolutionBadge.classList.remove('hidden');
+            els.saveBtn.disabled = false;
+
+            state.activeTarget = null;
+            state.lastMatchedSeamIdx = autoMatchCount > 0 ? state.slices.length - 2 : -1;
+
+            renderComposite();
+
+            const dirName = isVert ? '세로' : '가로';
+            if (autoMatchCount > 0) {
+                showToast(`${dirName} 스크롤 자동 연결 완료! 경계선을 터치해 미세 조절하세요.`);
+            } else if (tempSources.length > 1) {
+                showToast(`${dirName} 방향으로 배치되었습니다. 경계선을 터치해 조절하세요.`);
+            } else {
+                showToast('이미지를 불러왔습니다. 외곽선이나 [경계선 생성]을 터치하세요.');
+            }
+        }
+
+        els.imageInput.addEventListener('change', async (e) => {
+            const files = Array.from(e.target.files);
+            if (!files.length) return;
+
+            try {
+                const loadedImgs = await Promise.all(files.map(loadImageFile));
+                const tempSources = loadedImgs.map(img => {
+                    const c = document.createElement('canvas');
+                    c.width = img.naturalWidth;
+                    c.height = img.naturalHeight;
+                    c.getContext('2d').drawImage(img, 0, 0);
+                    return {
+                        canvas: c,
+                        width: img.naturalWidth,
+                        height: img.naturalHeight,
+                        thumbUrl: c.toDataURL('image/jpeg', 0.6)
+                    };
+                });
+
+                if (tempSources.length >= 2) {
+                    openOrderPickerModal(tempSources, true);
+                } else {
+                    processOrderedSources(tempSources, true);
+                }
+            } catch (err) {
+                console.error(err);
+                showToast('이미지 처리 중 오류가 발생했습니다.');
+            } finally {
+                els.imageInput.value = '';
+            }
+        });
+
+        function switchDirection(newDir) {
+            if (state.direction === newDir || state.sources.length === 0) return;
+            pushHistory();
+            state.direction = newDir;
+            state.outerCrop = { top: 0, bottom: 0, left: 0, right: 0 };
+            state.activeTarget = null;
+
+            const isVert = newDir === 'vertical';
+            const refCross = isVert ? state.sources[0].width : state.sources[0].height;
+
+            const newSources = [];
+            const newSlices = [];
+
+            for (let i = 0; i < state.sources.length; i++) {
+                const src = state.sources[i];
+                const scale = refCross / (isVert ? src.width : src.height);
+                const normW = isVert ? refCross : Math.round(src.width * scale);
+                const normH = isVert ? Math.round(src.height * scale) : refCross;
+
+                const c = document.createElement('canvas');
+                c.width = normW;
+                c.height = normH;
+                c.getContext('2d').drawImage(src.canvas, 0, 0, normW, normH);
+                newSources.push({ canvas: c, width: normW, height: normH, thumbUrl: src.thumbUrl });
+
+                const mainLen = isVert ? normH : normW;
+                newSlices.push({ sourceId: i, start: 0, end: mainLen });
+            }
+
+            state.sources = newSources;
+            state.slices = newSlices;
+            renderComposite();
+            showToast(`${isVert ? '세로' : '가로'} 스크롤 모드로 전환되었습니다.`);
+        }
+
+        els.dirVertBtn.addEventListener('click', () => switchDirection('vertical'));
+        els.dirHorzBtn.addEventListener('click', () => switchDirection('horizontal'));
+
+        function getRawMetrics() {
+            if (state.sources.length === 0) return { rawW: 0, rawH: 0, seamPositions: [], sliceOffsets: [] };
+            const isVert = state.direction === 'vertical';
+            const crossSize = isVert ? state.sources[0].width : state.sources[0].height;
+
+            let accMain = 0;
+            const seamPositions = [];
+            const sliceOffsets = [];
+            for (let i = 0; i < state.slices.length; i++) {
+                sliceOffsets.push(accMain);
+                accMain += Math.max(10, state.slices[i].end - state.slices[i].start);
+                if (i < state.slices.length - 1) {
+                    seamPositions.push(accMain);
+                }
+            }
+
+            return {
+                rawW: isVert ? crossSize : accMain,
+                rawH: isVert ? accMain : crossSize,
+                seamPositions,
+                sliceOffsets
+            };
+        }
+
+        function renderComposite() {
+            if (state.slices.length === 0) return;
+
+            const isVert = state.direction === 'vertical';
+            const { rawW, rawH, seamPositions, sliceOffsets } = getRawMetrics();
+
+            const outW = Math.max(20, rawW - state.outerCrop.left - state.outerCrop.right);
+            const outH = Math.max(20, rawH - state.outerCrop.top - state.outerCrop.bottom);
+
+            els.mainCanvas.width = outW;
+            els.mainCanvas.height = outH;
+            ctx.clearRect(0, 0, outW, outH);
+
+            let cursorMain = 0;
+            for (let i = 0; i < state.slices.length; i++) {
+                const s = state.slices[i];
+                const src = state.sources[s.sourceId];
+                const len = Math.max(10, s.end - s.start);
+
+                if (isVert) {
+                    ctx.drawImage(
+                        src.canvas,
+                        0, s.start, src.width, len,
+                        -state.outerCrop.left, cursorMain - state.outerCrop.top, src.width, len
+                    );
+                } else {
+                    ctx.drawImage(
+                        src.canvas,
+                        s.start, 0, len, src.height,
+                        cursorMain - state.outerCrop.left, -state.outerCrop.top, len, src.height
+                    );
+                }
+                cursorMain += len;
+            }
+
+            const maxAvailW = Math.max(220, els.workspace.clientWidth - 48);
+            const maxAvailH = Math.max(260, els.workspace.clientHeight - 48);
+
+            let dispW, dispH;
+            if (isVert) {
+                dispW = Math.min(outW, maxAvailW, 520);
+                state.displayScale = dispW / outW;
+                dispH = Math.round(outH * state.displayScale);
+            } else {
+                dispH = Math.min(outH, maxAvailH, 440);
+                state.displayScale = dispH / outH;
+                dispW = Math.round(outW * state.displayScale);
+            }
+
+            els.mainCanvas.style.width = `${dispW}px`;
+            els.mainCanvas.style.height = `${dispH}px`;
+            els.canvasWrapper.style.width = `${dispW}px`;
+            els.canvasWrapper.style.height = `${dispH}px`;
+
+            els.resolutionBadge.textContent = `출력 해상도: ${outW} × ${outH} px · 경계선/외곽선 터치 시 노란색(조절) ↔ 하늘색(잠금)`;
+
+            updateDirectionUI();
+            updateControlPanelUI(seamPositions);
+            renderOverlays(seamPositions, sliceOffsets);
+        }
+
+        function updateDirectionUI() {
+            const isVert = state.direction === 'vertical';
+            els.dirVertBtn.className = isVert
+                ? 'px-2 py-1 rounded-md text-[10px] font-bold transition bg-violet-600 text-white shadow'
+                : 'px-2 py-1 rounded-md text-[10px] font-bold transition text-zinc-400 hover:text-zinc-200';
+            els.dirHorzBtn.className = !isVert
+                ? 'px-2 py-1 rounded-md text-[10px] font-bold transition bg-violet-600 text-white shadow'
+                : 'px-2 py-1 rounded-md text-[10px] font-bold transition text-zinc-400 hover:text-zinc-200';
+
+            els.adjustUpperBtn.textContent = isVert ? '위 사진 조절' : '왼쪽 사진 조절';
+            els.adjustLowerBtn.textContent = isVert ? '아래 사진 조절' : '오른쪽 사진 조절';
+        }
+
+        function isSameTarget(a, b) {
+            if (!a || !b) return false;
+            return a.type === b.type && a.index === b.index && a.edge === b.edge;
+        }
+
+        function toggleTarget(target) {
+            if (isSameTarget(state.activeTarget, target)) {
+                state.activeTarget = null;
+                showToast('경계선 잠금 모드 (하늘색)');
+            } else {
+                state.activeTarget = target;
+                if (target.type === 'seam') {
+                    state.adjustSide = 'lower';
+                }
+                setDockCollapsed(false);
+                showToast('조절 활성화! 드래그해 스크롤 조절하세요');
+            }
+            renderComposite();
+        }
+
+        function updateControlPanelUI(seamPositions) {
+            const t = state.activeTarget;
+            const isVert = state.direction === 'vertical';
+
+            if (!t) {
+                els.seamControlPanel.className = 'bg-zinc-950/90 border border-zinc-800 rounded-2xl p-2.5 flex flex-col gap-2 transition-colors duration-200';
+                els.seamStatusDot.className = 'w-2.5 h-2.5 rounded-full bg-sky-400 shrink-0';
+                els.seamLabel.className = 'text-xs font-extrabold text-sky-300 truncate';
+                els.seamLabel.textContent = '잠금 상태 (하늘색 경계선을 터치하면 노란색 조절 전환)';
+
+                els.reAutoMatchBtn.disabled = true;
+                els.reAutoMatchBtn.className = 'px-2.5 py-1 rounded-lg bg-zinc-800/70 border border-zinc-700/70 text-zinc-500 text-[11px] font-bold flex items-center gap-1.5 shrink-0 transition-all cursor-not-allowed';
+
+                els.internalSideGroup.classList.remove('hidden');
+                els.internalSideGroup.classList.add('opacity-40', 'pointer-events-none');
+                els.outerModeInfo.classList.add('hidden');
+                els.nudgeBtnGroup.classList.add('opacity-40', 'pointer-events-none');
+                els.modeSubtitle.textContent = `경계선 ${seamPositions.length}개 · 잠금 상태`;
+                return;
+            }
+
+            els.seamControlPanel.className = 'bg-amber-950/25 border border-amber-500/60 rounded-2xl p-2.5 flex flex-col gap-2 transition-colors duration-200 shadow-lg shadow-amber-500/10';
+            els.seamStatusDot.className = 'w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping shrink-0';
+            els.seamLabel.className = 'text-xs font-extrabold text-amber-300 truncate';
+            els.nudgeBtnGroup.classList.remove('opacity-40', 'pointer-events-none');
+
+            if (t.type === 'seam') {
+                const idx = t.index;
+                const upper = state.slices[idx];
+                const lower = state.slices[idx + 1];
+                const isSplitSameSource = upper.sourceId === lower.sourceId;
+
+                els.seamLabel.textContent = `경계선 #${idx + 1} 조절 활성 (다시 터치 시 잠금)`;
+                els.modeSubtitle.textContent = `경계선 #${idx + 1} 조절 중`;
+
+                if (!isSplitSameSource) {
+                    els.reAutoMatchBtn.disabled = false;
+                    els.reAutoMatchBtn.className = 'px-2.5 py-1 rounded-lg bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 border border-violet-400/50 text-white text-[11px] font-extrabold flex items-center gap-1.5 shrink-0 shadow-md shadow-violet-500/30 active:scale-95 transition-all cursor-pointer';
+                } else {
+                    els.reAutoMatchBtn.disabled = true;
+                    els.reAutoMatchBtn.className = 'px-2.5 py-1 rounded-lg bg-zinc-800/70 border border-zinc-700/70 text-zinc-500 text-[11px] font-bold flex items-center gap-1.5 shrink-0 transition-all cursor-not-allowed';
+                }
+
+                els.internalSideGroup.classList.remove('hidden', 'opacity-40', 'pointer-events-none');
+                els.outerModeInfo.classList.add('hidden');
+
+                els.adjustUpperBtn.className = state.adjustSide === 'upper'
+                    ? 'px-2.5 py-1.5 rounded-lg bg-amber-400 text-zinc-950 font-extrabold shadow transition'
+                    : 'px-2.5 py-1.5 rounded-lg text-zinc-400 hover:text-zinc-200 transition';
+                els.adjustLowerBtn.className = state.adjustSide === 'lower'
+                    ? 'px-2.5 py-1.5 rounded-lg bg-amber-400 text-zinc-950 font-extrabold shadow transition'
+                    : 'px-2.5 py-1.5 rounded-lg text-zinc-400 hover:text-zinc-200 transition';
+
+                els.nudgeMinus1.textContent = isVert ? '▲ 1px' : '◀ 1px';
+                els.nudgePlus1.textContent = isVert ? '▼ 1px' : '▶ 1px';
+
+            } else if (t.type === 'outer') {
+                const edgeNames = { top: '상단 외곽', bottom: '하단 외곽', left: '좌측 외곽', right: '우측 외곽' };
+                const cropVal = state.outerCrop[t.edge];
+                els.seamLabel.textContent = `${edgeNames[t.edge]} 조절 활성 (-${cropVal}px 잘림)`;
+                els.modeSubtitle.textContent = `${edgeNames[t.edge]} 스크롤 조절 중`;
+
+                els.reAutoMatchBtn.disabled = true;
+                els.reAutoMatchBtn.className = 'px-2.5 py-1 rounded-lg bg-zinc-800/70 border border-zinc-700/70 text-zinc-500 text-[11px] font-bold flex items-center gap-1.5 shrink-0 transition-all cursor-not-allowed';
+
+                els.internalSideGroup.classList.add('hidden');
+                els.outerModeInfo.classList.remove('hidden');
+
+                const isVertEdge = t.edge === 'top' || t.edge === 'bottom';
+                els.nudgeMinus1.textContent = isVertEdge ? '▲ 1px' : '◀ 1px';
+                els.nudgePlus1.textContent = isVertEdge ? '▼ 1px' : '▶ 1px';
+            }
+        }
+
+        function renderOverlays(seamPositions, sliceOffsets) {
+            els.overlayLayer.innerHTML = '';
+            const isVert = state.direction === 'vertical';
+            const scale = state.displayScale;
+            const outW = els.mainCanvas.width;
+            const outH = els.mainCanvas.height;
+
+            // 1. 본문 전체 드래그 스크롤 패드 (활성 타겟이 있을 때 이미지 어디든 드래그 가능)
+            if (state.activeTarget && !state.isSplitMode) {
+                const bodyScroller = document.createElement('div');
+                bodyScroller.className = `absolute inset-0 z-10 ${isVert ? 'cursor-ns-resize' : 'cursor-ew-resize'}`;
+                attachRelativeScrollHandler(bodyScroller, () => state.activeTarget, false);
+                els.overlayLayer.appendChild(bodyScroller);
+            }
+
+            // 2. 분할 모드 클릭 오버레이
+            if (state.isSplitMode) {
+                const splitPad = document.createElement('div');
+                splitPad.className = `absolute inset-0 z-30 bg-amber-400/10 border-2 border-dashed border-amber-400 ${isVert ? 'cursor-row-resize' : 'cursor-col-resize'}`;
+                splitPad.addEventListener('click', (e) => {
+                    const rect = splitPad.getBoundingClientRect();
+                    const clickPosDisp = isVert ? (e.clientY - rect.top) : (e.clientX - rect.left);
+                    const rawPos = Math.round(clickPosDisp / scale) + (isVert ? state.outerCrop.top : state.outerCrop.left);
+                    performSplitAtRawPos(rawPos);
+                });
+                els.overlayLayer.appendChild(splitPad);
+                return;
+            }
+
+            // 3. 각 이미지 조각별 순서 번호 배지 (1, 2, 3...) 표시
+            for (let i = 0; i < state.slices.length; i++) {
+                const slice = state.slices[i];
+                const rawStart = sliceOffsets[i];
+                const cropStart = isVert ? state.outerCrop.top : state.outerCrop.left;
+                const cropEndLimit = isVert ? outH : outW;
+
+                const visibleStart = Math.max(0, rawStart - cropStart);
+                if (visibleStart >= cropEndLimit - 12) continue;
+
+                const dispPos = Math.round(visibleStart * scale);
+                const orderBadge = document.createElement('div');
+                orderBadge.className = 'absolute z-20 pointer-events-none px-2 py-0.5 rounded-md bg-zinc-950/85 border border-zinc-600/80 text-white text-[10px] font-extrabold shadow-md flex items-center gap-1';
+                if (isVert) {
+                    orderBadge.style.top = `${dispPos + 6}px`;
+                    orderBadge.style.left = '6px';
+                } else {
+                    orderBadge.style.left = `${dispPos + 6}px`;
+                    orderBadge.style.top = '6px';
+                }
+                orderBadge.innerHTML = `<span class="w-3.5 h-3.5 rounded-full bg-violet-600 text-[9px] flex items-center justify-center text-white">${slice.sourceId + 1}</span><span>#${slice.sourceId + 1}</span>`;
+                els.overlayLayer.appendChild(orderBadge);
+            }
+
+            // 4. 외곽선(상·하·좌·우) 토글 핸들 생성 (노란색=조절 활성, 하늘색=잠금)
+            const outerEdges = [
+                { edge: 'top', label: '▲ 상단', posStyle: 'top: -12px; left: 50%; transform: translateX(-50%);', lineStyle: 'top: 0; left: 0; right: 0; height: 2px;' },
+                { edge: 'bottom', label: '▼ 하단', posStyle: 'bottom: -12px; left: 50%; transform: translateX(-50%);', lineStyle: 'bottom: 0; left: 0; right: 0; height: 2px;' },
+                { edge: 'left', label: '◀', posStyle: 'left: -14px; top: 50%; transform: translateY(-50%);', lineStyle: 'left: 0; top: 0; bottom: 0; width: 2px;' },
+                { edge: 'right', label: '▶', posStyle: 'right: -14px; top: 50%; transform: translateY(-50%);', lineStyle: 'right: 0; top: 0; bottom: 0; width: 2px;' }
+            ];
+
+            outerEdges.forEach(({ edge, label, posStyle, lineStyle }) => {
+                const targetObj = { type: 'outer', edge };
+                const isSelected = isSameTarget(state.activeTarget, targetObj);
+                const croppedPx = state.outerCrop[edge];
+
+                const borderLine = document.createElement('div');
+                borderLine.style.cssText = lineStyle;
+                borderLine.className = `absolute pointer-events-none transition-all z-20 ${
+                    isSelected ? 'bg-amber-400 active-glow' : 'bg-sky-400/75'
+                }`;
+                els.overlayLayer.appendChild(borderLine);
+
+                const handleBtn = document.createElement('div');
+                handleBtn.style.cssText = posStyle;
+                handleBtn.className = `absolute z-30 px-2 py-0.5 rounded-full text-[10px] font-extrabold shadow-lg border transition-all flex items-center gap-1 cursor-pointer ${
+                    isSelected
+                        ? 'bg-amber-400 text-zinc-950 border-amber-200 scale-110 active-glow'
+                        : 'bg-sky-950/90 hover:bg-sky-900 text-sky-300 border-sky-400/70'
+                }`;
+                handleBtn.innerHTML = `<span>${label}</span>${croppedPx > 0 ? `<span class="opacity-90">-${croppedPx}</span>` : ''}`;
+
+                attachRelativeScrollHandler(handleBtn, () => targetObj, true);
+                els.overlayLayer.appendChild(handleBtn);
+            });
+
+            // 5. 내부 경계선(Seam) 핸들 생성 (노란색=조절 활성, 하늘색=잠금)
+            seamPositions.forEach((rawSeamPos, idx) => {
+                const adjustedPos = rawSeamPos - (isVert ? state.outerCrop.top : state.outerCrop.left);
+                const maxLimit = isVert ? outH : outW;
+                if (adjustedPos < 0 || adjustedPos > maxLimit) return;
+
+                const dispPos = Math.round(adjustedPos * scale);
+                const targetObj = { type: 'seam', index: idx };
+                const isSelected = isSameTarget(state.activeTarget, targetObj);
+                const isJustMatched = state.lastMatchedSeamIdx === idx;
+
+                const hitZone = document.createElement('div');
+                if (isVert) {
+                    hitZone.style.top = `${dispPos - 18}px`;
+                    hitZone.style.height = '36px';
+                    hitZone.className = 'absolute left-0 right-0 flex items-center justify-center z-20 cursor-pointer';
+                } else {
+                    hitZone.style.left = `${dispPos - 18}px`;
+                    hitZone.style.width = '36px';
+                    hitZone.className = 'absolute top-0 bottom-0 flex items-center justify-center z-20 cursor-pointer';
+                }
+
+                const line = document.createElement('div');
+                if (isVert) {
+                    line.className = `w-full transition-all ${
+                        isSelected
+                            ? 'h-[3px] bg-amber-400 active-glow'
+                            : 'h-[2px] bg-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.85)]'
+                    }`;
+                } else {
+                    line.className = `h-full transition-all ${
+                        isSelected
+                            ? 'w-[3px] bg-amber-400 active-glow'
+                            : 'w-[2px] bg-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.85)]'
+                    }`;
+                }
+                hitZone.appendChild(line);
+
+                const badge = document.createElement('div');
+                const sideText = isSelected ? (state.adjustSide === 'upper' ? '↑위조절' : '↓아래조절') : '잠금';
+                badge.className = `absolute px-2.5 py-0.5 rounded-full text-[10px] font-extrabold shadow-lg border transition-all flex items-center gap-1 ${
+                    isSelected
+                        ? 'bg-amber-400 text-zinc-950 border-amber-200 scale-105 active-glow'
+                        : isJustMatched
+                            ? 'bg-emerald-500 text-zinc-950 border-emerald-200'
+                            : 'bg-sky-950/95 text-sky-300 border-sky-400'
+                }`;
+                if (isVert) {
+                    badge.style.right = '8px';
+                } else {
+                    badge.style.top = '8px';
+                }
+                badge.innerHTML = `<span>#${idx + 1}</span><span class="opacity-85">${sideText}</span>`;
+                hitZone.appendChild(badge);
+
+                attachRelativeScrollHandler(hitZone, () => targetObj, true);
+                els.overlayLayer.appendChild(hitZone);
+            });
+
+            if (state.lastMatchedSeamIdx !== -1) {
+                setTimeout(() => { state.lastMatchedSeamIdx = -1; }, 1400);
+            }
+        }
+
+        function attachRelativeScrollHandler(el, getTargetFn, allowToggleTap) {
+            let isPointerDown = false;
+            let hasDragged = false;
+            let originX = 0;
+            let originY = 0;
+            let snapshotState = null;
+
+            const onDown = (e) => {
+                if (state.isSplitMode) return;
+                e.stopPropagation();
+
+                const pt = e.touches ? e.touches[0] : e;
+                isPointerDown = true;
+                hasDragged = false;
+                originX = pt.clientX;
+                originY = pt.clientY;
+
+                const target = getTargetFn();
+                snapshotState = {
+                    target,
+                    slices: state.slices.map(s => ({ ...s })),
+                    outerCrop: { ...state.outerCrop }
+                };
+            };
+
+            const onMove = (e) => {
+                if (!isPointerDown || !snapshotState) return;
+                const pt = e.touches ? e.touches[0] : e;
+                const rawDiffX = pt.clientX - originX;
+                const rawDiffY = pt.clientY - originY;
+
+                if (!hasDragged) {
+                    if (Math.hypot(rawDiffX, rawDiffY) < 4) return;
+                    hasDragged = true;
+
+                    if (!isSameTarget(state.activeTarget, snapshotState.target)) {
+                        state.activeTarget = snapshotState.target;
+                        if (snapshotState.target.type === 'seam') {
+                            state.adjustSide = 'lower';
+                        }
+                    }
+                    pushHistory();
+                }
+
+                if (e.cancelable) e.preventDefault();
+
+                const activeDiffX = rawDiffX > 0 ? rawDiffX - 4 : rawDiffX + 4;
+                const activeDiffY = rawDiffY > 0 ? rawDiffY - 4 : rawDiffY + 4;
+
+                const deltaPxX = Math.round(activeDiffX / state.displayScale);
+                const deltaPxY = Math.round(activeDiffY / state.displayScale);
+
+                applyRelativeDeltaFromSnapshot(snapshotState, deltaPxX, deltaPxY);
+                renderComposite();
+                showLoupeForTarget(snapshotState.target);
+            };
+
+            const onUp = (e) => {
+                if (!isPointerDown) return;
+                isPointerDown = false;
+                els.loupeBox.classList.add('hidden');
+
+                if (!hasDragged && allowToggleTap) {
+                    if (e && e.cancelable) e.preventDefault();
+                    toggleTarget(snapshotState.target);
+                }
+                snapshotState = null;
+            };
+
+            el.addEventListener('mousedown', onDown);
+            window.addEventListener('mousemove', onMove);
+            window.addEventListener('mouseup', onUp);
+
+            el.addEventListener('touchstart', onDown, { passive: false });
+            window.addEventListener('touchmove', onMove, { passive: false });
+            window.addEventListener('touchend', onUp);
+        }
+
+        function applyRelativeDeltaFromSnapshot(snap, deltaPxX, deltaPxY) {
+            const t = snap.target;
+            const isVert = state.direction === 'vertical';
+
+            state.slices = snap.slices.map(s => ({ ...s }));
+            state.outerCrop = { ...snap.outerCrop };
+
+            if (t.type === 'seam') {
+                const idx = t.index;
+                const upper = state.slices[idx];
+                const lower = state.slices[idx + 1];
+                const srcUpper = state.sources[upper.sourceId];
+                const srcLower = state.sources[lower.sourceId];
+
+                const mainDelta = isVert ? deltaPxY : deltaPxX;
+
+                if (state.adjustSide === 'lower') {
+                    const maxLenLower = isVert ? srcLower.height : srcLower.width;
+                    lower.start = Math.max(0, Math.min(lower.end - 12, snap.slices[idx + 1].start - mainDelta));
+                } else {
+                    const maxLenUpper = isVert ? srcUpper.height : srcUpper.width;
+                    upper.end = Math.max(upper.start + 12, Math.min(maxLenUpper, snap.slices[idx].end + mainDelta));
+                }
+            } else if (t.type === 'outer') {
+                const { rawW, rawH } = getRawMetrics();
+                const edge = t.edge;
+
+                if (edge === 'top') {
+                    state.outerCrop.top = Math.max(0, Math.min(rawH - state.outerCrop.bottom - 30, snap.outerCrop.top - deltaPxY));
+                } else if (edge === 'bottom') {
+                    state.outerCrop.bottom = Math.max(0, Math.min(rawH - state.outerCrop.top - 30, snap.outerCrop.bottom - deltaPxY));
+                } else if (edge === 'left') {
+                    state.outerCrop.left = Math.max(0, Math.min(rawW - state.outerCrop.right - 30, snap.outerCrop.left - deltaPxX));
+                } else if (edge === 'right') {
+                    state.outerCrop.right = Math.max(0, Math.min(rawW - state.outerCrop.left - 30, snap.outerCrop.right - deltaPxX));
+                }
+            }
+        }
+
+        function nudgeActiveTarget(stepPx) {
+            const t = state.activeTarget;
+            if (!t) return;
+            pushHistory();
+
+            const snap = {
+                target: t,
+                slices: state.slices.map(s => ({ ...s })),
+                outerCrop: { ...state.outerCrop }
+            };
+            applyRelativeDeltaFromSnapshot(snap, stepPx, stepPx);
+            renderComposite();
+            showLoupeForTarget(t);
+            clearTimeout(window._loupeHideTimer);
+            window._loupeHideTimer = setTimeout(() => els.loupeBox.classList.add('hidden'), 1100);
+        }
+
+        els.nudgeMinus10.addEventListener('click', () => nudgeActiveTarget(-10));
+        els.nudgeMinus1.addEventListener('click', () => nudgeActiveTarget(-1));
+        els.nudgePlus1.addEventListener('click', () => nudgeActiveTarget(1));
+        els.nudgePlus10.addEventListener('click', () => nudgeActiveTarget(10));
+
+        els.adjustUpperBtn.addEventListener('click', () => {
+            if (!state.activeTarget || state.activeTarget.type !== 'seam') return;
+            state.adjustSide = 'upper';
+            renderComposite();
+        });
+
+        els.adjustLowerBtn.addEventListener('click', () => {
+            if (!state.activeTarget || state.activeTarget.type !== 'seam') return;
+            state.adjustSide = 'lower';
+            renderComposite();
+        });
+
+        els.reAutoMatchBtn.addEventListener('click', () => {
+            const t = state.activeTarget;
+            if (!t || t.type !== 'seam') return;
+
+            const idx = t.index;
+            const upper = state.slices[idx];
+            const lower = state.slices[idx + 1];
+            if (upper.sourceId === lower.sourceId) return;
+
+            els.autoMatchIcon.classList.add('animate-spin');
+            els.autoMatchText.textContent = '계산중...';
+
+            setTimeout(() => {
+                const srcA = state.sources[upper.sourceId];
+                const srcB = state.sources[lower.sourceId];
+                const match = detectOverlapDirectional(srcA, srcB, state.direction);
+
+                els.autoMatchIcon.classList.remove('animate-spin');
+                els.autoMatchText.textContent = '자동 맞춤';
+
+                if (match.matched) {
+                    pushHistory();
+                    if (match.firstEnd > upper.start + 12) {
+                        upper.end = match.firstEnd;
+                    }
+                    const maxLenB = state.direction === 'vertical' ? srcB.height : srcB.width;
+                    if (match.secondStart < maxLenB - 12) {
+                        lower.start = match.secondStart;
+                    }
+                    state.lastMatchedSeamIdx = idx;
+                    els.canvasWrapper.classList.add('flash-success');
+                    setTimeout(() => els.canvasWrapper.classList.remove('flash-success'), 800);
+                    renderComposite();
+                    showToast(`경계선 #${idx + 1} 자동 맞춤 완료!`);
+                } else {
+                    showToast('겹치는 패턴을 찾지 못했습니다. 직접 드래그해 맞춰주세요.');
+                }
+            }, 90);
+        });
+
+        els.splitModeBtn.addEventListener('click', () => {
+            if (state.slices.length === 0) return;
+            state.isSplitMode = !state.isSplitMode;
+            state.activeTarget = null;
+            const isVert = state.direction === 'vertical';
+            els.splitBannerText.textContent = isVert
+                ? '이미지 위 원하는 세로 위치를 터치해 경계선 생성'
+                : '이미지 위 원하는 가로 위치를 터치해 경계선 생성';
+            els.splitBanner.classList.toggle('hidden', !state.isSplitMode);
+            renderComposite();
+        });
+
+        els.cancelSplitBtn.addEventListener('click', () => {
+            state.isSplitMode = false;
+            els.splitBanner.classList.add('hidden');
+            renderComposite();
+        });
+
+        function performSplitAtRawPos(rawPos) {
+            let acc = 0;
+            for (let i = 0; i < state.slices.length; i++) {
+                const s = state.slices[i];
+                const len = Math.max(10, s.end - s.start);
+                if (rawPos > acc + 15 && rawPos < acc + len - 15) {
+                    pushHistory();
+                    const splitPointInSource = s.start + (rawPos - acc);
+                    const firstHalf = { sourceId: s.sourceId, start: s.start, end: splitPointInSource };
+                    const secondHalf = { sourceId: s.sourceId, start: splitPointInSource, end: s.end };
+
+                    state.slices.splice(i, 1, firstHalf, secondHalf);
+                    state.isSplitMode = false;
+                    els.splitBanner.classList.add('hidden');
+                    state.activeTarget = { type: 'seam', index: i };
+                    state.adjustSide = 'lower';
+                    renderComposite();
+                    showToast('새 경계선이 생성되었습니다. 드래그해 구간을 줄여보세요!');
+                    return;
+                }
+                acc += len;
+            }
+            showToast('기존 경계선과 너무 가깝습니다. 다른 위치를 터치해주세요.');
+        }
+
+        function showLoupeForTarget(t) {
+            if (!t) return;
+            const isVert = state.direction === 'vertical';
+            const outW = els.mainCanvas.width;
+            const outH = els.mainCanvas.height;
+            const { seamPositions } = getRawMetrics();
+
+            let cx = Math.floor(outW / 2);
+            let cy = Math.floor(outH / 2);
+            let labelCoord = '';
+
+            if (t.type === 'seam') {
+                const rawPos = seamPositions[t.index] || 0;
+                if (isVert) {
+                    cy = Math.max(0, Math.min(outH, rawPos - state.outerCrop.top));
+                    labelCoord = `Y: ${cy}px`;
+                } else {
+                    cx = Math.max(0, Math.min(outW, rawPos - state.outerCrop.left));
+                    labelCoord = `X: ${cx}px`;
+                }
+            } else if (t.type === 'outer') {
+                if (t.edge === 'top') { cy = 8; labelCoord = `상단 -${state.outerCrop.top}px`; }
+                if (t.edge === 'bottom') { cy = Math.max(0, outH - 8); labelCoord = `하단 -${state.outerCrop.bottom}px`; }
+                if (t.edge === 'left') { cx = 8; labelCoord = `좌측 -${state.outerCrop.left}px`; }
+                if (t.edge === 'right') { cx = Math.max(0, outW - 8); labelCoord = `우측 -${state.outerCrop.right}px`; }
+            }
+
+            els.loupeBox.classList.remove('hidden');
+            els.loupeCoord.textContent = labelCoord;
+
+            const lW = els.loupeCanvas.width;
+            const lH = els.loupeCanvas.height;
+            const srcW = Math.min(outW, Math.round(lW / 1.5));
+            const srcH = Math.min(outH, Math.round(lH / 1.5));
+
+            const sx = Math.max(0, Math.min(outW - srcW, cx - Math.floor(srcW / 2)));
+            const sy = Math.max(0, Math.min(outH - srcH, cy - Math.floor(srcH / 2)));
+
+            loupeCtx.clearRect(0, 0, lW, lH);
+            loupeCtx.drawImage(els.mainCanvas, sx, sy, srcW, srcH, 0, 0, lW, lH);
+
+            loupeCtx.strokeStyle = 'rgba(251, 191, 36, 0.9)';
+            loupeCtx.lineWidth = 1.5;
+            loupeCtx.setLineDash([4, 3]);
+            loupeCtx.beginPath();
+            if (isVert || t.edge === 'top' || t.edge === 'bottom') {
+                loupeCtx.moveTo(0, lH / 2);
+                loupeCtx.lineTo(lW, lH / 2);
+            } else {
+                loupeCtx.moveTo(lW / 2, 0);
+                loupeCtx.lineTo(lW / 2, lH);
+            }
+            loupeCtx.stroke();
+            loupeCtx.setLineDash([]);
+        }
+
+        // 저장 및 공유
+        let currentExportBlob = null;
+        let currentExportUrl = null;
+        let currentExportDataUrl = null;
+        let currentExportFileName = 'PicStitch.png';
+
+        els.saveBtn.addEventListener('click', () => {
+            if (els.mainCanvas.width === 0 || els.mainCanvas.height === 0) return;
+
+            const now = new Date();
+            const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}_${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;
+            currentExportFileName = `PicStitch_${stamp}.png`;
+            currentExportDataUrl = els.mainCanvas.toDataURL('image/png');
+
+            els.mainCanvas.toBlob((blob) => {
+                if (!blob) {
+                    showToast('이미지 생성에 실패했습니다.');
+                    return;
+                }
+
+                if (currentExportUrl) {
+                    URL.revokeObjectURL(currentExportUrl);
+                }
+                currentExportBlob = blob;
+                currentExportUrl = URL.createObjectURL(blob);
+
+                els.directDownloadLink.href = currentExportUrl;
+                els.directDownloadLink.download = currentExportFileName;
+
+                els.savedPreviewImg.src = currentExportDataUrl;
+                els.saveModalSub.textContent = `해상도 ${els.mainCanvas.width}×${els.mainCanvas.height}px · PNG`;
+                els.saveModal.classList.remove('hidden');
+            }, 'image/png');
+        });
+
+        els.directDownloadLink.addEventListener('click', () => {
+            showToast('이미지 다운로드를 시작합니다.');
+        });
+
+        els.shareImgBtn.addEventListener('click', async () => {
+            if (!currentExportBlob) return;
+            const file = new File([currentExportBlob], currentExportFileName, { type: 'image/png' });
+            if (navigator.canShare && navigator.canShare({ files: [file] })) {
+                try {
+                    await navigator.share({
+                        files: [file],
+                        title: 'PicStitch 스크롤샷'
+                    });
+                } catch (err) {
+                    if (err.name !== 'AbortError') {
+                        showToast('공유 기능을 사용할 수 없는 환경입니다.');
+                    }
+                }
+            } else {
+                showToast('현재 브라우저에서는 공유 시트를 지원하지 않습니다.');
+            }
+        });
+
+        els.closeSaveModalBtn.addEventListener('click', () => {
+            els.saveModal.classList.add('hidden');
+        });
+
+        window.addEventListener('resize', () => {
+            if (state.slices.length > 0) renderComposite();
+        });
+
+        // 전체화면(Fullscreen) 토글 기능
+        function updateFullscreenUI() {
+            const isFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
+            els.fsExpandIcon.classList.toggle('hidden', isFs);
+            els.fsCompressIcon.classList.toggle('hidden', !isFs);
+        }
+
+        els.fullscreenBtn.addEventListener('click', async () => {
+            try {
+                const isFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
+                if (!isFs) {
+                    const docEl = document.documentElement;
+                    if (docEl.requestFullscreen) {
+                        await docEl.requestFullscreen();
+                    } else if (docEl.webkitRequestFullscreen) {
+                        await docEl.webkitRequestFullscreen();
+                    } else {
+                        showToast('이 환경에서는 전체화면을 지원하지 않습니다.');
+                    }
+                } else {
+                    if (document.exitFullscreen) {
+                        await document.exitFullscreen();
+                    } else if (document.webkitExitFullscreen) {
+                        await document.webkitExitFullscreen();
+                    }
+                }
+            } catch (err) {
+                showToast('전체화면 전환이 차단된 브라우저 환경입니다.');
+            }
+        });
+
+        document.addEventListener('fullscreenchange', () => {
+            updateFullscreenUI();
+            if (state.slices.length > 0) setTimeout(renderComposite, 120);
+        });
+        document.addEventListener('webkitfullscreenchange', () => {
+            updateFullscreenUI();
+            if (state.slices.length > 0) setTimeout(renderComposite, 120);
+        });
+
+        // 하단 메뉴 패널 접기/펼치기 기능
+        let isDockCollapsed = false;
+        function setDockCollapsed(collapsed) {
+            isDockCollapsed = collapsed;
+            els.dockCollapsibleBody.classList.toggle('hidden', isDockCollapsed);
+            els.toggleDockLabel.textContent = isDockCollapsed ? '패널 펼치기' : '패널 접기';
+            els.toggleDockChevron.style.transform = isDockCollapsed ? 'rotate(180deg)' : 'rotate(0deg)';
+            if (state.slices.length > 0) {
+                requestAnimationFrame(() => renderComposite());
+            }
+        }
+
+        els.toggleDockBtn.addEventListener('click', () => {
+            setDockCollapsed(!isDockCollapsed);
+        });
+    </script>
+</body>
+</html>
