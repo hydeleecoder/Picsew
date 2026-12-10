@@ -156,7 +156,7 @@
 
         <!-- 확대 돋보기 (드래그 중 표시) -->
         <div id="loupeBox" class="hidden fixed top-16 right-4 z-40 pointer-events-none bg-zinc-900/95 border-2 border-amber-400 rounded-2xl p-1.5 shadow-2xl">
-            <canvas id="loupeCanvas" width="144" height="100" class="rounded-xl block bg-black"></canvas>
+            <canvas id="loupeCanvas" width="144" height="100" class="rounded-xl block checkerboard"></canvas>
             <div class="flex items-center justify-between px-1.5 pt-1 text-[10px] font-bold">
                 <span class="text-amber-300">정밀 돋보기</span>
                 <span id="loupeCoord" class="text-zinc-300 font-mono">0px</span>
@@ -361,6 +361,9 @@
             activeTarget: null,
             // 첫 터치(0) 기준 누적 이동 픽셀 (+/-)
             dragOffsetPx: 0,
+            // 내부 경계선 위/아래 독립 누적 이동량
+            seamUpperShift: 0,
+            seamLowerShift: 0,
             adjustSide: 'lower',
             pinnedScreenPos: null,
             isSplitMode: false,
@@ -449,17 +452,17 @@
             els.undoBtn.disabled = false;
         }
 
-        // 노란 모드 해제 시 첫 터치(0)로부터 이동한 만큼(+/-)을 계산하여 잘라내기 확정!
+        // 노란 모드 해제 시 첫 터치(0)로부터 이동한 만큼(+/-)을 계산하여 잘라내기 확정
         function commitPendingAdjustment() {
             const t = state.activeTarget;
             if (!t) return;
 
-            const shift = state.dragOffsetPx; // +: 아래/오른쪽 이동, -: 위/왼쪽 이동
-            if (shift !== 0) {
-                pushHistory();
-                const isVert = state.direction === 'vertical';
+            const isVert = state.direction === 'vertical';
 
-                if (t.type === 'outer') {
+            if (t.type === 'outer') {
+                const shift = state.dragOffsetPx;
+                if (shift !== 0) {
+                    pushHistory();
                     const { rawW, rawH } = getRawMetrics();
                     if (t.edge === 'top') {
                         state.outerCrop.top = Math.max(0, Math.min(rawH - state.outerCrop.bottom - 30, state.outerCrop.top - shift));
@@ -470,17 +473,23 @@
                     } else if (t.edge === 'right') {
                         state.outerCrop.right = Math.max(0, Math.min(rawW - state.outerCrop.left - 30, state.outerCrop.right + shift));
                     }
-                } else if (t.type === 'seam') {
+                }
+            } else if (t.type === 'seam') {
+                const uShift = state.seamUpperShift;
+                const lShift = state.seamLowerShift;
+                if (uShift !== 0 || lShift !== 0) {
+                    pushHistory();
                     const idx = t.index;
                     const upper = state.slices[idx];
                     const lower = state.slices[idx + 1];
                     const srcUpper = state.sources[upper.sourceId];
 
-                    if (state.adjustSide === 'upper') {
+                    if (uShift !== 0) {
                         const maxLenUpper = isVert ? srcUpper.height : srcUpper.width;
-                        upper.end = Math.max(upper.start + 12, Math.min(maxLenUpper, upper.end - shift));
-                    } else {
-                        lower.start = Math.max(0, Math.min(lower.end - 12, lower.start - shift));
+                        upper.end = Math.max(upper.start + 12, Math.min(maxLenUpper, upper.end - uShift));
+                    }
+                    if (lShift !== 0) {
+                        lower.start = Math.max(0, Math.min(lower.end - 12, lower.start - lShift));
                     }
                 }
             }
@@ -491,6 +500,8 @@
         function clearActiveTargetWithoutCommit() {
             state.activeTarget = null;
             state.dragOffsetPx = 0;
+            state.seamUpperShift = 0;
+            state.seamLowerShift = 0;
             state.pinnedScreenPos = null;
             els.pinnedGuideOverlay.classList.add('hidden');
             els.pinnedGuideOverlay.innerHTML = '';
@@ -920,7 +931,7 @@
             };
         }
 
-        // 렌더링: 첫 터치(0)로부터 드래그한 양(state.dragOffsetPx)만큼 이미지를 이동시키되, 경계선을 넘어간 영역은 화면에 보여주지 않음
+        // 렌더링: 원본 이미지 전체(src.canvas)를 기준으로 그려 경계선 너머로 밀었다가 빼낼 때도 검은 공백 없이 원본 이미지가 바로 보이도록 처리
         function renderComposite(skipOverlayRebuild = false) {
             if (state.slices.length === 0) return;
 
@@ -982,33 +993,39 @@
                     const seamIdx = t.index;
                     const seamPosOnOut = seamPositions[seamIdx] - (isVert ? state.outerCrop.top : state.outerCrop.left);
 
-                    if (state.adjustSide === 'upper' && i === seamIdx) {
+                    if (i === seamIdx) {
+                        // 위/왼쪽 조각: 경계선 이전 영역까지만 표시하되 원본 이미지 전체를 그려 복원 시 검은 공백 제거
+                        const clipStart = Math.max(0, sliceStartOnOut + state.seamUpperShift);
+                        const clipEnd = Math.max(clipStart, seamPosOnOut);
                         ctx.beginPath();
                         if (isVert) {
-                            ctx.rect(0, 0, outW, Math.max(0, seamPosOnOut));
+                            ctx.rect(0, clipStart, outW, Math.max(0, clipEnd - clipStart));
                         } else {
-                            ctx.rect(0, 0, Math.max(0, seamPosOnOut), outH);
+                            ctx.rect(clipStart, 0, Math.max(0, clipEnd - clipStart), outH);
                         }
                         ctx.clip();
 
                         if (isVert) {
-                            ctx.drawImage(src.canvas, 0, s.start, src.width, len, -state.outerCrop.left, sliceStartOnOut + shift, src.width, len);
+                            ctx.drawImage(src.canvas, -state.outerCrop.left, sliceStartOnOut - s.start + state.seamUpperShift);
                         } else {
-                            ctx.drawImage(src.canvas, s.start, 0, len, src.height, sliceStartOnOut + shift, -state.outerCrop.top, len, src.height);
+                            ctx.drawImage(src.canvas, sliceStartOnOut - s.start + state.seamUpperShift, -state.outerCrop.top);
                         }
-                    } else if (state.adjustSide === 'lower' && i === seamIdx + 1) {
+                    } else if (i === seamIdx + 1) {
+                        // 아래/오른쪽 조각: 경계선 이후 영역부터 표시하되 원본 이미지 전체를 그려 복원 시 검은 공백 제거
+                        const clipStart = Math.max(0, seamPosOnOut);
+                        const clipEnd = Math.min(isVert ? outH : outW, sliceStartOnOut + len + state.seamLowerShift);
                         ctx.beginPath();
                         if (isVert) {
-                            ctx.rect(0, Math.max(0, seamPosOnOut), outW, Math.max(0, outH - seamPosOnOut));
+                            ctx.rect(0, clipStart, outW, Math.max(0, clipEnd - clipStart));
                         } else {
-                            ctx.rect(Math.max(0, seamPosOnOut), 0, Math.max(0, outW - seamPosOnOut), outH);
+                            ctx.rect(clipStart, 0, Math.max(0, clipEnd - clipStart), outH);
                         }
                         ctx.clip();
 
                         if (isVert) {
-                            ctx.drawImage(src.canvas, 0, s.start, src.width, len, -state.outerCrop.left, sliceStartOnOut + shift, src.width, len);
+                            ctx.drawImage(src.canvas, -state.outerCrop.left, sliceStartOnOut - s.start + state.seamLowerShift);
                         } else {
-                            ctx.drawImage(src.canvas, s.start, 0, len, src.height, sliceStartOnOut + shift, -state.outerCrop.top, len, src.height);
+                            ctx.drawImage(src.canvas, sliceStartOnOut - s.start + state.seamLowerShift, -state.outerCrop.top);
                         }
                     } else {
                         if (isVert) {
@@ -1017,18 +1034,35 @@
                             ctx.drawImage(src.canvas, s.start, 0, len, src.height, sliceStartOnOut, -state.outerCrop.top, len, src.height);
                         }
                     }
+                } else if (t && t.type === 'outer') {
+                    // 외곽선 조절 중에도 잘렸던 원본 영역을 다시 끌어내릴 때 검은색 대신 원본 픽셀이 바로 나타나도록 전체 원본 기반 클리핑 렌더링
+                    const clipStart = Math.max(0, sliceStartOnOut + (isVert ? globalShiftY : globalShiftX));
+                    const clipEnd = Math.min(isVert ? outH : outW, sliceStartOnOut + len + (isVert ? globalShiftY : globalShiftX));
+                    ctx.beginPath();
+                    if (isVert) {
+                        ctx.rect(0, clipStart, outW, Math.max(0, clipEnd - clipStart));
+                    } else {
+                        ctx.rect(clipStart, 0, Math.max(0, clipEnd - clipStart), outH);
+                    }
+                    ctx.clip();
+
+                    if (isVert) {
+                        ctx.drawImage(src.canvas, -state.outerCrop.left + globalShiftX, sliceStartOnOut - s.start + globalShiftY);
+                    } else {
+                        ctx.drawImage(src.canvas, sliceStartOnOut - s.start + globalShiftX, -state.outerCrop.top + globalShiftY);
+                    }
                 } else {
                     if (isVert) {
                         ctx.drawImage(
                             src.canvas,
                             0, s.start, src.width, len,
-                            -state.outerCrop.left + globalShiftX, sliceStartOnOut + globalShiftY, src.width, len
+                            -state.outerCrop.left, sliceStartOnOut, src.width, len
                         );
                     } else {
                         ctx.drawImage(
                             src.canvas,
                             s.start, 0, len, src.height,
-                            sliceStartOnOut + globalShiftX, -state.outerCrop.top + globalShiftY, len, src.height
+                            sliceStartOnOut, -state.outerCrop.top, len, src.height
                         );
                     }
                 }
@@ -1201,7 +1235,9 @@
 
         function toggleTarget(target) {
             if (isSameTarget(state.activeTarget, target)) {
-                const hadShift = state.dragOffsetPx !== 0;
+                const hadShift = target.type === 'seam'
+                    ? (state.seamUpperShift !== 0 || state.seamLowerShift !== 0)
+                    : (state.dragOffsetPx !== 0);
                 commitPendingAdjustment();
                 renderComposite();
                 showToast(hadShift ? '이동한 만큼 잘라내기 확정!' : '잠금 모드 전환');
@@ -1212,6 +1248,8 @@
                 }
                 state.activeTarget = target;
                 state.dragOffsetPx = 0;
+                state.seamUpperShift = 0;
+                state.seamLowerShift = 0;
                 if (target.type === 'seam') {
                     state.adjustSide = 'lower';
                 }
@@ -1397,8 +1435,6 @@
                 const targetObj = { type: 'seam', index: idx };
                 if (isSameTarget(state.activeTarget, targetObj)) return;
 
-                const isJustMatched = state.lastMatchedSeamIdx === idx;
-
                 const hitZone = document.createElement('div');
                 if (isVert) {
                     hitZone.style.top = `${dispPos - 18}px`;
@@ -1409,6 +1445,34 @@
                     hitZone.style.width = '36px';
                     hitZone.className = 'absolute top-0 bottom-0 flex items-center justify-center z-20 cursor-pointer';
                 }
+
+                const line = document.createElement('div');
+                if (isVert) {
+                    line.className = 'w-full transition-all h-[2px] bg-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.85)]';
+                } else {
+                    line.className = 'h-full transition-all w-[2px] bg-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.85)]';
+                }
+                hitZone.appendChild(line);
+
+                const badge = document.createElement('div');
+                badge.className = 'absolute px-2.5 py-0.5 rounded-full text-[10px] font-extrabold shadow-lg border transition-all flex items-center gap-1 bg-sky-950/95 text-sky-300 border-sky-400';
+                if (isVert) {
+                    badge.style.left = '50%';
+                    badge.style.transform = 'translateX(-50%)';
+                } else {
+                    badge.style.top = '50%';
+                    badge.style.transform = 'translateY(-50%)';
+                }
+                badge.innerHTML = `<span>#${idx + 1}</span><span class="opacity-85">잠금</span>`;
+                hitZone.appendChild(badge);
+
+                hitZone.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    toggleTarget(targetObj);
+                });
+                els.overlayLayer.appendChild(hitZone);
+            });
+        }
 
                 const line = document.createElement('div');
                 if (isVert) {
@@ -1454,33 +1518,16 @@
 
             const onDown = (e) => {
                 if (state.isSplitMode || !state.activeTarget) return;
-                // 핸들 버튼이나 고정 노란색 배지 클릭 시에는 드래그 대신 클릭 이벤트 우선
                 if (e.target.closest('button')) return;
 
                 const t = state.activeTarget;
                 const pt = e.touches ? e.touches[0] : e;
                 const isVertAxis = isTargetVerticalAxis(t);
 
-                // 내부 경계선인 경우, 노란선 위(또는 왼쪽) 터치인지 아래(또는 오른쪽) 터치인지 판별
                 if (t.type === 'seam' && state.pinnedScreenPos !== null) {
                     const pointerPos = isVertAxis ? pt.clientY : pt.clientX;
-                    const touchedSide = pointerPos < state.pinnedScreenPos ? 'upper' : 'lower';
-                    if (state.adjustSide !== touchedSide) {
-                        if (state.dragOffsetPx !== 0) {
-                            const idx = t.index;
-                            const upper = state.slices[idx];
-                            const lower = state.slices[idx + 1];
-                            const srcUpper = state.sources[upper.sourceId];
-                            if (state.adjustSide === 'upper') {
-                                const maxLenUpper = isVertAxis ? srcUpper.height : srcUpper.width;
-                                upper.end = Math.max(upper.start + 12, Math.min(maxLenUpper, upper.end - state.dragOffsetPx));
-                            } else {
-                                lower.start = Math.max(0, Math.min(lower.end - 12, lower.start - state.dragOffsetPx));
-                            }
-                            state.dragOffsetPx = 0;
-                        }
-                        state.adjustSide = touchedSide;
-                    }
+                    state.adjustSide = pointerPos < state.pinnedScreenPos ? 'upper' : 'lower';
+                    state.dragOffsetPx = state.adjustSide === 'upper' ? state.seamUpperShift : state.seamLowerShift;
                 }
 
                 isDragging = true;
@@ -1497,12 +1544,18 @@
                 const isVertAxis = isTargetVerticalAxis(t);
                 const currentClientPos = isVertAxis ? pt.clientY : pt.clientX;
 
-                // 첫 터치 좌표(0) 대비 현재 드래그한 양(+/-)
                 const draggedScreenDelta = currentClientPos - touchStartClientPos;
                 const draggedImagePx = Math.round(draggedScreenDelta / state.displayScale);
 
-                state.dragOffsetPx = clampDragOffset(t, baseOffsetAtTouch + draggedImagePx);
-                // 드래그 중에는 오버레이 DOM을 지우지 않고 캔버스와 숫자만 즉시 업데이트!
+                const clamped = clampDragOffset(t, baseOffsetAtTouch + draggedImagePx);
+                state.dragOffsetPx = clamped;
+                if (t.type === 'seam') {
+                    if (state.adjustSide === 'upper') {
+                        state.seamUpperShift = clamped;
+                    } else {
+                        state.seamLowerShift = clamped;
+                    }
+                }
                 renderComposite(true);
                 showLoupeForTarget(t);
             };
@@ -1573,7 +1626,15 @@
         function nudgeActiveTarget(stepPx) {
             const t = state.activeTarget;
             if (!t) return;
-            state.dragOffsetPx = clampDragOffset(t, state.dragOffsetPx + stepPx);
+            const clamped = clampDragOffset(t, state.dragOffsetPx + stepPx);
+            state.dragOffsetPx = clamped;
+            if (t.type === 'seam') {
+                if (state.adjustSide === 'upper') {
+                    state.seamUpperShift = clamped;
+                } else {
+                    state.seamLowerShift = clamped;
+                }
+            }
             renderComposite();
             showLoupeForTarget(t);
             clearTimeout(window._loupeHideTimer);
@@ -1615,6 +1676,8 @@
                         lower.start = match.secondStart;
                     }
                     state.dragOffsetPx = 0;
+                    state.seamUpperShift = 0;
+                    state.seamLowerShift = 0;
                     state.lastMatchedSeamIdx = idx;
                     els.canvasWrapper.classList.add('flash-success');
                     setTimeout(() => els.canvasWrapper.classList.remove('flash-success'), 800);
@@ -1662,6 +1725,8 @@
                     els.splitBanner.classList.add('hidden');
                     state.activeTarget = { type: 'seam', index: i };
                     state.dragOffsetPx = 0;
+                    state.seamUpperShift = 0;
+                    state.seamLowerShift = 0;
                     state.adjustSide = 'lower';
                     renderComposite();
                     capturePinnedScreenPos(state.activeTarget);
@@ -1674,6 +1739,7 @@
             showToast('기존 경계선과 너무 가깝습니다. 다른 위치를 터치해주세요.');
         }
 
+        // 정밀 돋보기: 화면에 고정된 노란선(pinnedScreenPos)의 정확한 캔버스 좌표를 기준으로 샘플링해 1픽셀 오차 없이 중앙 점선과 일치시킴
         function showLoupeForTarget(t) {
             if (!t) return;
             const isVert = state.direction === 'vertical';
@@ -1681,6 +1747,7 @@
             const outH = els.mainCanvas.height;
             const { seamPositions } = getRawMetrics();
             const signStr = state.dragOffsetPx > 0 ? `+${state.dragOffsetPx}` : `${state.dragOffsetPx}`;
+            const wrapRect = els.canvasWrapper.getBoundingClientRect();
 
             let cx = Math.floor(outW / 2);
             let cy = Math.floor(outH / 2);
@@ -1688,15 +1755,32 @@
             if (t.type === 'seam') {
                 const rawPos = seamPositions[t.index] || 0;
                 if (isVert) {
-                    cy = Math.max(0, Math.min(outH, rawPos - state.outerCrop.top));
+                    cy = state.pinnedScreenPos !== null
+                        ? Math.round((state.pinnedScreenPos - wrapRect.top) / state.displayScale)
+                        : (rawPos - state.outerCrop.top);
                 } else {
-                    cx = Math.max(0, Math.min(outW, rawPos - state.outerCrop.left));
+                    cx = state.pinnedScreenPos !== null
+                        ? Math.round((state.pinnedScreenPos - wrapRect.left) / state.displayScale)
+                        : (rawPos - state.outerCrop.left);
                 }
             } else if (t.type === 'outer') {
-                if (t.edge === 'top') cy = 8;
-                if (t.edge === 'bottom') cy = Math.max(0, outH - 8);
-                if (t.edge === 'left') cx = 8;
-                if (t.edge === 'right') cx = Math.max(0, outW - 8);
+                if (t.edge === 'top') {
+                    cy = state.pinnedScreenPos !== null
+                        ? Math.round((state.pinnedScreenPos - wrapRect.top) / state.displayScale)
+                        : 0;
+                } else if (t.edge === 'bottom') {
+                    cy = state.pinnedScreenPos !== null
+                        ? Math.round((state.pinnedScreenPos - wrapRect.top) / state.displayScale)
+                        : outH;
+                } else if (t.edge === 'left') {
+                    cx = state.pinnedScreenPos !== null
+                        ? Math.round((state.pinnedScreenPos - wrapRect.left) / state.displayScale)
+                        : 0;
+                } else if (t.edge === 'right') {
+                    cx = state.pinnedScreenPos !== null
+                        ? Math.round((state.pinnedScreenPos - wrapRect.left) / state.displayScale)
+                        : outW;
+                }
             }
 
             els.loupeBox.classList.remove('hidden');
@@ -1704,20 +1788,38 @@
 
             const lW = els.loupeCanvas.width;
             const lH = els.loupeCanvas.height;
-            const srcW = Math.min(outW, Math.round(lW / 1.5));
-            const srcH = Math.min(outH, Math.round(lH / 1.5));
+            const zoom = 1.5;
+            const srcW = lW / zoom;
+            const srcH = lH / zoom;
 
-            const sx = Math.max(0, Math.min(outW - srcW, cx - Math.floor(srcW / 2)));
-            const sy = Math.max(0, Math.min(outH - srcH, cy - Math.floor(srcH / 2)));
+            // 노란선 좌표(cx, cy)가 항상 돋보기 정중앙(lW/2, lH/2)에 오도록 비클램핑 매핑
+            const sx = cx - srcW / 2;
+            const sy = cy - srcH / 2;
 
             loupeCtx.clearRect(0, 0, lW, lH);
-            loupeCtx.drawImage(els.mainCanvas, sx, sy, srcW, srcH, 0, 0, lW, lH);
 
-            loupeCtx.strokeStyle = 'rgba(251, 191, 36, 0.9)';
+            const validX1 = Math.max(0, sx);
+            const validY1 = Math.max(0, sy);
+            const validX2 = Math.min(outW, sx + srcW);
+            const validY2 = Math.min(outH, sy + srcH);
+
+            if (validX2 > validX1 && validY2 > validY1) {
+                const validW = validX2 - validX1;
+                const validH = validY2 - validY1;
+                const destX = (validX1 - sx) * zoom;
+                const destY = (validY1 - sy) * zoom;
+                loupeCtx.drawImage(
+                    els.mainCanvas,
+                    validX1, validY1, validW, validH,
+                    destX, destY, validW * zoom, validH * zoom
+                );
+            }
+
+            loupeCtx.strokeStyle = 'rgba(251, 191, 36, 0.95)';
             loupeCtx.lineWidth = 1.5;
             loupeCtx.setLineDash([4, 3]);
             loupeCtx.beginPath();
-            if (isVert || t.edge === 'top' || t.edge === 'bottom') {
+            if (isTargetVerticalAxis(t)) {
                 loupeCtx.moveTo(0, lH / 2);
                 loupeCtx.lineTo(lW, lH / 2);
             } else {
